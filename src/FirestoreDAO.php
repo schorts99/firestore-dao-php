@@ -106,9 +106,11 @@ abstract class FirestoreDAO implements DAO
         $query = $query->where('is_deleted', '==', false);
     }
 
-    $snapshot = ($uow instanceof FirestoreTransactionUnitOfWork)
-        ? $uow->getQuery($query)
-        : $query->documents();
+    if (!$uow instanceof FirestoreTransactionUnitOfWork) {
+      return $query->count();
+    }
+
+    $snapshot = $uow->getQuery($query);
 
     return is_array($snapshot) ? count($snapshot) : iterator_count($snapshot);
   }
@@ -117,6 +119,22 @@ abstract class FirestoreDAO implements DAO
   {
     if ($this->deleteMode === DeleteMode::SOFT && !$includeDeleted) {
       $criteria = $criteria->where('is_deleted', Operator::EQUAL, false);
+    }
+
+    // The count() aggregation can't run inside a transaction, and a
+    // GEO_RADIUS filter is applied in PHP after fetching, so both cases
+    // fall back to counting the fetched documents.
+    $geoFiltered = false;
+    foreach ($criteria->filters() as $filter) {
+      if ($filter->operator === Operator::GEO_RADIUS) {
+        $geoFiltered = true;
+
+        break;
+      }
+    }
+
+    if (!$geoFiltered && !$uow instanceof FirestoreTransactionUnitOfWork) {
+      return FirestoreCriteriaQueryExecutor::count($this->collection, $criteria);
     }
 
     $queryResult = FirestoreCriteriaQueryExecutor::execute($this->collection, $criteria, $uow, $this->logger);

@@ -17,6 +17,8 @@ use PHPUnit\Framework\TestCase;
 use Schorts\FirestoreDAO\FirestoreDAO;
 use Schorts\FirestoreDAO\UnitOfWork\FirestoreTransactionUnitOfWork;
 use Schorts\SharedKernel\Criteria\Criteria;
+use Schorts\SharedKernel\Criteria\Filter;
+use Schorts\SharedKernel\Criteria\Operator;
 use Schorts\SharedKernel\DAO\DeleteMode;
 use Schorts\SharedKernel\DAO\Exceptions\EntityNotRecoverable;
 use Schorts\SharedKernel\Entity\Entity;
@@ -584,16 +586,14 @@ final class FirestoreDAOTest extends TestCase
     return true;
   }
 
-  public function testCountCountsDocuments(): void
+  public function testCountUsesAggregationOutsideTransactions(): void
   {
-    $doc1 = $this->createStub(DocumentSnapshot::class);
-    $doc2 = $this->createStub(DocumentSnapshot::class);
-
     $collection = $this->createMock(CollectionReference::class);
     $collection->method('id')->willReturn('users');
     $collection->expects($this->once())
-      ->method('documents')
-      ->willReturn(new \ArrayIterator([$doc1, $doc2]));
+      ->method('count')
+      ->willReturn(2);
+    $collection->expects($this->never())->method('documents');
 
     $dao = new ConcreteUserDAO($collection, DeleteMode::HARD);
     $count = $dao->count();
@@ -603,12 +603,11 @@ final class FirestoreDAOTest extends TestCase
 
   public function testCountInSoftDeleteMode(): void
   {
-    $doc1 = $this->createStub(DocumentSnapshot::class);
-
     $query = $this->createMock(Query::class);
     $query->expects($this->once())
-      ->method('documents')
-      ->willReturn(new \ArrayIterator([$doc1]));
+      ->method('count')
+      ->willReturn(1);
+    $query->expects($this->never())->method('documents');
 
     $collection = $this->createMock(CollectionReference::class);
     $collection->method('id')->willReturn('users');
@@ -621,6 +620,89 @@ final class FirestoreDAOTest extends TestCase
     $count = $dao->count();
 
     $this->assertSame(1, $count);
+  }
+
+  public function testCountByUsesAggregationOutsideTransactions(): void
+  {
+    $query = $this->createMock(Query::class);
+    $query->expects($this->once())
+      ->method('count')
+      ->willReturn(7);
+    $query->expects($this->never())->method('documents');
+
+    $collection = $this->createStub(CollectionReference::class);
+    $collection->method('id')->willReturn('users');
+    $collection->method('where')->willReturn($query);
+
+    $dao = new ConcreteUserDAO($collection, DeleteMode::HARD);
+    $count = $dao->countBy(new Criteria([new Filter('name', Operator::EQUAL, 'John')]));
+
+    $this->assertSame(7, $count);
+  }
+
+  public function testCountByAppliesLimitAndOffsetToTheTotal(): void
+  {
+    $query = $this->createMock(Query::class);
+    $query->expects($this->once())
+      ->method('count')
+      ->willReturn(10);
+    // Orders, limit and offset must not reach the aggregation query.
+    $query->expects($this->never())->method('limit');
+    $query->expects($this->never())->method('offset');
+    $query->expects($this->never())->method('orderBy');
+
+    $collection = $this->createStub(CollectionReference::class);
+    $collection->method('id')->willReturn('users');
+    $collection->method('where')->willReturn($query);
+
+    $dao = new ConcreteUserDAO($collection, DeleteMode::HARD);
+    $criteria = (new Criteria([new Filter('name', Operator::EQUAL, 'John')]))
+      ->limitResults(3)
+      ->offsetResults(2);
+
+    $this->assertSame(3, $dao->countBy($criteria));
+  }
+
+  public function testCountByCountsFetchedDocumentsInsideTransactions(): void
+  {
+    $doc1 = $this->createStub(DocumentSnapshot::class);
+    $doc2 = $this->createStub(DocumentSnapshot::class);
+
+    $query = $this->createStub(Query::class);
+    $uow = $this->createMock(FirestoreTransactionUnitOfWork::class);
+    $uow->expects($this->once())
+      ->method('getQuery')
+      ->willReturn([$doc1, $doc2]);
+
+    $collection = $this->createStub(CollectionReference::class);
+    $collection->method('id')->willReturn('users');
+    $collection->method('where')->willReturn($query);
+
+    $dao = new ConcreteUserDAO($collection, DeleteMode::HARD);
+    $count = $dao->countBy(Criteria::none(), $uow);
+
+    $this->assertSame(2, $count);
+  }
+
+  public function testCountByFallsBackToDocumentsForGeoRadius(): void
+  {
+    $docSnap = $this->createStub(DocumentSnapshot::class);
+    $docSnap->method('data')->willReturn([
+      'location' => ['latitude' => 0.0, 'longitude' => 0.0],
+    ]);
+
+    $collection = $this->createMock(CollectionReference::class);
+    $collection->method('id')->willReturn('users');
+    $collection->method('name')->willReturn('users');
+    $collection->expects($this->never())->method('count');
+    $collection->method('documents')->willReturn(new \ArrayIterator([$docSnap]));
+
+    $dao = new ConcreteUserDAO($collection, DeleteMode::HARD);
+    $criteria = new Criteria([
+      new Filter('location', Operator::GEO_RADIUS, ['center' => [0.0, 0.0], 'radiusInM' => 100]),
+    ]);
+
+    $this->assertSame(1, $dao->countBy($criteria));
   }
 
   public function testExistsDelegatesToFindOneBy(): void

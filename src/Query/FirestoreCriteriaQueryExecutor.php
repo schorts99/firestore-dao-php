@@ -3,6 +3,7 @@
 namespace Schorts\FirestoreDAO\Query;
 
 use Google\Cloud\Firestore\CollectionReference;
+use Google\Cloud\Firestore\Query;
 use Schorts\SharedKernel\Criteria\Criteria;
 use Schorts\SharedKernel\Criteria\Operator;
 use Schorts\SharedKernel\Logger\Logger;
@@ -88,6 +89,31 @@ final class FirestoreCriteriaQueryExecutor
       return new QueryResult($filteredDocs);
     }
 
+    $query = self::buildQuery($collection, $criteria);
+    $snapshot = ($uow instanceof FirestoreTransactionUnitOfWork) ? $uow->getQuery($query) : $query->documents();
+
+    return new QueryResult(is_array($snapshot) ? $snapshot : iterator_to_array($snapshot));
+  }
+
+  /**
+   * Counts the documents matching the criteria through Firestore's `count()`
+   * aggregation instead of fetching them. Only the filters go into the
+   * aggregation query: orders don't change the count, and limit/offset are
+   * applied to the total arithmetically (the aggregation can't express the
+   * skip-then-cap window). Callers must not use this when a GEO_RADIUS
+   * filter is present — that filter is applied in PHP after fetching.
+   */
+  public static function count(CollectionReference $collection, Criteria $criteria): int
+  {
+    $total = self::buildQuery($collection, $criteria, true)->count();
+    $remaining = max(0, $total - ($criteria->offset() ?? 0));
+    $limit = $criteria->limit();
+
+    return $limit === null ? $remaining : min($limit, $remaining);
+  }
+
+  private static function buildQuery(CollectionReference $collection, Criteria $criteria, bool $forCount = false): Query
+  {
     $query = $collection;
 
     foreach ($criteria->filters() as $filter) {
@@ -96,6 +122,10 @@ final class FirestoreCriteriaQueryExecutor
         CriteriaToFirestoreSymbolsTranslator::translateOperator($filter->operator),
         CriteriaToFirestoreSymbolsTranslator::translateValue($filter->value)
       );
+    }
+
+    if ($forCount) {
+      return $query;
     }
 
     foreach ($criteria->orders() as $order) {
@@ -113,8 +143,6 @@ final class FirestoreCriteriaQueryExecutor
       $query = $query->offset($criteria->offset());
     }
 
-    $snapshot = ($uow instanceof FirestoreTransactionUnitOfWork) ? $uow->getQuery($query) : $query->documents();
-
-    return new QueryResult(is_array($snapshot) ? $snapshot : iterator_to_array($snapshot));
+    return $query;
   }
 }
