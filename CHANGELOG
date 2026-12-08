@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.3] - 2026-12-08
+
 ### Fixed
 
 - `FirestoreTypesToPrimitivesFormatter` now formats Firestore Timestamps with microsecond precision (`Y-m-d\TH:i:s.uP`) instead of `DateTime::ATOM`, which dropped fractional seconds. Entities read through a DAO and written back no longer lose sub-second precision on every update.
+
+## [3.0.2] - 2026-12-08
 
 ### Changed
 
