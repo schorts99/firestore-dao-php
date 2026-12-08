@@ -18,7 +18,7 @@ final class FirestoreTypesToPrimitivesFormatterTest extends TestCase
 
   public function testFormatConvertsTimestampToAtomString(): void
   {
-    $dt = new DateTime('2026-10-30T14:00:00+00:00');
+    $dt = new DateTime('2026-10-30T14:00:00.123456+00:00');
     $ts = new Timestamp($dt);
 
     $formatted = FirestoreTypesToPrimitivesFormatter::format([
@@ -28,7 +28,7 @@ final class FirestoreTypesToPrimitivesFormatterTest extends TestCase
       'is_active' => true,
     ]);
 
-    $this->assertSame($dt->format(DateTime::ATOM), $formatted['created_at']);
+    $this->assertSame('2026-10-30T14:00:00.123456+00:00', $formatted['created_at']);
     $this->assertSame('Item', $formatted['name']);
     $this->assertSame(5, $formatted['count']);
     $this->assertTrue($formatted['is_active']);

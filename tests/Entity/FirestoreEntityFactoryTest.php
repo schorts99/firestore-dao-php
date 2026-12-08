@@ -97,7 +97,7 @@ final class FirestoreEntityFactoryTest extends TestCase
     $this->assertInstanceOf(CustomerEntity::class, $entity);
     $this->assertSame('cust-123', (string) $entity->getId());
     $this->assertSame('Charlie', $entity->name);
-    $this->assertSame($dt->format(DateTime::ATOM), $entity->createdAt);
+    $this->assertSame($dt->format('Y-m-d\TH:i:s.uP'), $entity->createdAt);
 
     $logs = $logger->getLogs();
     $this->assertNotEmpty($logs);

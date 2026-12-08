@@ -17,7 +17,10 @@ class FirestoreTypesToPrimitivesFormatter
 
     foreach ($formatted as $key => $value) {
       if ($value instanceof Timestamp) {
-        $formatted[$key] = $value->get()->format(\DateTime::ATOM);
+        // Microseconds (`u`), not ATOM: Firestore Timestamps carry
+        // sub-second precision and truncating it here corrupts the value
+        // when an entity is written back through the DAO.
+        $formatted[$key] = $value->get()->format('Y-m-d\TH:i:s.uP');
       }
     }
 
