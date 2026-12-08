@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `FirestoreDAO::countBy()` and `FirestoreDAO::count()` now use Firestore's `count()` aggregation outside transactions instead of fetching every matching document. `FirestoreCriteriaQueryExecutor::count()` sends only the criteria filters to the aggregation query and applies orders/limit/offset arithmetically, preserving the previous window semantics.
+- `countBy()` still counts fetched documents inside a `FirestoreTransactionUnitOfWork` (aggregations cannot run in transactions) and for `GEO_RADIUS` criteria (filtered in PHP after the fetch).
+
+### Added
+
+- Regression tests for the aggregation path, limit/offset arithmetic, transactional fallback, and geo-radius fallback.
+
 ## [3.0.1] - 2026-11-13
 
 ### Fixed
